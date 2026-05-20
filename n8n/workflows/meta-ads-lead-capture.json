@@ -1,0 +1,52 @@
+{
+  "name": "AutoCRM — Meta Ads Lead Capture",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meta-lead-ads",
+        "responseMode": "onReceived"
+      },
+      "name": "Meta Lead Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json;\nconst entry = body.entry?.[0];\nconst change = entry?.changes?.[0];\nconst leadgen = change?.value;\nconst fieldData = leadgen?.field_data ?? [];\nconst getField = (name) => {\n  const f = fieldData.find((x) => x.name === name);\n  return f?.values?.[0] ?? '';\n};\nreturn [{\n  json: {\n    name: getField('full_name') || getField('first_name') || 'Lead Meta',\n    phone: (getField('phone_number') || '').replace(/[^\\d+]/g, ''),\n    email: getField('email') || undefined,\n    externalId: leadgen?.leadgen_id,\n    idempotencyKey: leadgen?.leadgen_id,\n    utmSource: 'facebook',\n    utmMedium: 'paid',\n    utmCampaign: leadgen?.ad_id,\n    notes: `Meta Lead Ads — form ${leadgen?.form_id ?? ''}`\n  }\n}];"
+      },
+      "name": "Normalize Meta Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.API_BASE_URL}}/webhooks/leads/meta_ads",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-AutoCRM-Tenant", "value": "={{$env.TENANT_SLUG}}" },
+            { "name": "X-AutoCRM-Token", "value": "={{$env.WEBHOOK_TOKEN}}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      },
+      "name": "Send to AutoCRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [720, 300]
+    }
+  ],
+  "connections": {
+    "Meta Lead Webhook": { "main": [[{ "node": "Normalize Meta Payload", "type": "main", "index": 0 }]] },
+    "Normalize Meta Payload": { "main": [[{ "node": "Send to AutoCRM", "type": "main", "index": 0 }]] }
+  },
+  "settings": {},
+  "tags": []
+}

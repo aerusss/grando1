@@ -1,0 +1,15 @@
+{
+  "name": "AutoCRM — Follow-up Sequence",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "autocrm-follow-up", "responseMode": "onReceived" },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300]
+    }
+  ],
+  "connections": {},
+  "settings": {},
+  "tags": []
+}

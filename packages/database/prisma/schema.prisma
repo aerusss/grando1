@@ -1,0 +1,883 @@
+// AutoCRM — Prisma Schema
+// Multi-tenant SaaS for vehicle dealerships.
+// All business tables include `tenantId` for row-level isolation.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// MULTI-TENANCY
+// ============================================================
+
+model Tenant {
+  id             String   @id @default(cuid())
+  name           String
+  slug           String   @unique
+  plan           Plan     @default(STARTER)
+  logoUrl        String?
+  primaryColor   String?
+  customDomain   String?  @unique
+  isActive       Boolean  @default(true)
+  settings       Json     @default("{}")
+  /// Namespace (tag) id in the self-hosted n8n instance that scopes all
+  /// workflows belonging to this tenant. Set during tenant provisioning.
+  n8nWorkspaceId String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  users         User[]
+  vehicles      Vehicle[]
+  customers     Customer[]
+  leads         Lead[]
+  deals         Deal[]
+  financialTx   FinancialTransaction[]
+  campaigns     Campaign[]
+  automations   Automation[]
+  stores        Store[]
+  subscriptions Subscription[]
+
+  assistantConversations AssistantConversation[]
+  assistantKnowledge   AssistantKnowledge[]
+
+  @@map("tenants")
+}
+
+enum Plan {
+  STARTER
+  PRO
+  ENTERPRISE
+}
+
+model Subscription {
+  id        String    @id @default(cuid())
+  tenantId  String
+  plan      Plan
+  status    String
+  priceId   String
+  startedAt DateTime
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+  tenant    Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@map("subscriptions")
+}
+
+// ============================================================
+// USERS & PERMISSIONS
+// ============================================================
+
+model User {
+  id           String    @id @default(cuid())
+  tenantId     String
+  storeId      String?
+  name         String
+  email        String
+  passwordHash String
+  role         UserRole  @default(SALESPERSON)
+  avatar       String?
+  phone        String?
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  tenant        Tenant                @relation(fields: [tenantId], references: [id])
+  store         Store?                @relation(fields: [storeId], references: [id])
+  assignedLeads Lead[]                @relation("LeadAssignee")
+  assignedDeals Deal[]                @relation("DealAssignee")
+  interactions  CustomerInteraction[]
+  auditLogs     AuditLog[]
+  commissions   Commission[]
+  refreshTokens RefreshToken[]
+
+  @@unique([email, tenantId])
+  @@index([tenantId, role])
+  @@map("users")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  SALESPERSON
+  FINANCIAL
+  VIEWER
+}
+
+model RefreshToken {
+  id            String   @id @default(cuid())
+  userId        String
+  token         String   @unique
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  replacedById  String?
+  ipAddress     String?
+  userAgent     String?
+  createdAt     DateTime @default(now())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  email     String
+  tenantId  String
+  token     String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([token])
+  @@map("password_reset_tokens")
+}
+
+// ============================================================
+// STORES
+// ============================================================
+
+model Store {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  cnpj      String?
+  address   String?
+  city      String?
+  state     String?
+  zip       String?
+  phone     String?
+  email     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  users    User[]
+  vehicles Vehicle[]
+  leads    Lead[]
+
+  @@index([tenantId])
+  @@map("stores")
+}
+
+// ============================================================
+// VEHICLES
+// ============================================================
+
+model Vehicle {
+  id               String        @id @default(cuid())
+  tenantId         String
+  storeId          String?
+  brand            String
+  model            String
+  year             Int
+  version          String?
+  plate            String?
+  chassis          String?       @unique
+  color            String?
+  mileage          Int           @default(0)
+  fuelType         FuelType
+  transmission     Transmission
+  purchasePrice    Decimal       @db.Decimal(12, 2)
+  salePrice        Decimal       @db.Decimal(12, 2)
+  margin           Decimal?      @db.Decimal(5, 2)
+  status           VehicleStatus @default(AVAILABLE)
+  fipeCode         String?
+  fipePrice        Decimal?      @db.Decimal(12, 2)
+  description      String?       @db.Text
+  aiDescription    String?       @db.Text
+  aiSuggestedPrice Decimal?      @db.Decimal(12, 2)
+  doors            Int?
+  seats            Int?
+  engineSize       String?
+  features         String[]
+  entryDate        DateTime      @default(now())
+  saleDate         DateTime?
+  daysInStock      Int           @default(0)
+  isHighlighted    Boolean       @default(false)
+  views            Int           @default(0)
+  deletedAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  tenant       Tenant           @relation(fields: [tenantId], references: [id])
+  store        Store?           @relation(fields: [storeId], references: [id])
+  photos       VehiclePhoto[]
+  videos       VehicleVideo[]
+  expenses     VehicleExpense[]
+  history      VehicleHistory[]
+  maintenances Maintenance[]
+  deals        Deal[]
+  leads        Lead[]           @relation("LeadVehicle")
+  adListings   AdListing[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, brand, model])
+  @@index([tenantId, entryDate])
+  @@map("vehicles")
+}
+
+enum VehicleStatus {
+  AVAILABLE
+  RESERVED
+  SOLD
+  PREPARATION
+  CONSIGNMENT
+}
+
+enum FuelType {
+  GASOLINE
+  ETHANOL
+  FLEX
+  DIESEL
+  ELECTRIC
+  HYBRID
+  GNV
+}
+
+enum Transmission {
+  MANUAL
+  AUTOMATIC
+  CVT
+  AUTOMATED
+}
+
+model VehiclePhoto {
+  id           String   @id @default(cuid())
+  vehicleId    String
+  url          String
+  thumbnailUrl String?
+  order        Int      @default(0)
+  isCover      Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  vehicle      Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId])
+  @@map("vehicle_photos")
+}
+
+model VehicleVideo {
+  id        String   @id @default(cuid())
+  vehicleId String
+  url       String
+  platform  String?
+  createdAt DateTime @default(now())
+  vehicle   Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@map("vehicle_videos")
+}
+
+model VehicleExpense {
+  id          String   @id @default(cuid())
+  vehicleId   String
+  tenantId    String
+  description String
+  amount      Decimal  @db.Decimal(10, 2)
+  category    String
+  date        DateTime
+  receipt     String?
+  createdAt   DateTime @default(now())
+  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId])
+  @@index([tenantId])
+  @@map("vehicle_expenses")
+}
+
+model VehicleHistory {
+  id        String   @id @default(cuid())
+  vehicleId String
+  field     String
+  oldValue  String?
+  newValue  String?
+  changedBy String
+  createdAt DateTime @default(now())
+  vehicle   Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId])
+  @@map("vehicle_history")
+}
+
+model Maintenance {
+  id          String            @id @default(cuid())
+  vehicleId   String
+  description String
+  status      MaintenanceStatus @default(PENDING)
+  cost        Decimal?          @db.Decimal(10, 2)
+  scheduledAt DateTime?
+  completedAt DateTime?
+  notes       String?           @db.Text
+  createdAt   DateTime          @default(now())
+  vehicle     Vehicle           @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId])
+  @@map("maintenances")
+}
+
+enum MaintenanceStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+// ============================================================
+// CUSTOMERS
+// ============================================================
+
+model Customer {
+  id        String       @id @default(cuid())
+  tenantId  String
+  name      String
+  cpfCnpj   String?
+  email     String?
+  phone     String
+  whatsapp  String?
+  birthDate DateTime?
+  address   String?
+  city      String?
+  state     String?
+  zip       String?
+  type      CustomerType @default(INDIVIDUAL)
+  tags      String[]
+  notes     String?      @db.Text
+  isActive  Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  tenant       Tenant                @relation(fields: [tenantId], references: [id])
+  leads        Lead[]
+  deals        Deal[]
+  interactions CustomerInteraction[]
+  documents    CustomerDocument[]
+
+  @@index([tenantId, phone])
+  @@index([tenantId, cpfCnpj])
+  @@map("customers")
+}
+
+enum CustomerType {
+  INDIVIDUAL
+  COMPANY
+}
+
+model CustomerInteraction {
+  id          String          @id @default(cuid())
+  customerId  String
+  userId      String
+  tenantId    String
+  type        InteractionType
+  channel     String?
+  subject     String?
+  content     String          @db.Text
+  duration    Int?
+  scheduledAt DateTime?
+  completedAt DateTime?
+  createdAt   DateTime        @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id])
+
+  @@index([customerId])
+  @@index([tenantId, createdAt])
+  @@map("customer_interactions")
+}
+
+enum InteractionType {
+  CALL
+  WHATSAPP
+  EMAIL
+  VISIT
+  NOTE
+  SCHEDULE
+  PROPOSAL
+}
+
+model CustomerDocument {
+  id         String   @id @default(cuid())
+  customerId String
+  name       String
+  type       String
+  url        String
+  ocrData    Json?
+  createdAt  DateTime @default(now())
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("customer_documents")
+}
+
+// ============================================================
+// LEADS & CRM
+// ============================================================
+
+model Lead {
+  id           String     @id @default(cuid())
+  tenantId     String
+  storeId      String?
+  customerId   String?
+  vehicleId    String?
+  assigneeId   String?
+  name         String
+  email        String?
+  phone        String
+  whatsapp     String?
+  source       LeadSource
+  utmSource    String?
+  utmMedium    String?
+  utmCampaign  String?
+  utmTerm      String?
+  utmContent   String?
+  interest     String?
+  budget       Decimal?   @db.Decimal(12, 2)
+  status       LeadStatus @default(NEW)
+  score        Int?       @default(0)
+  aiScore      Float?
+  notes        String?    @db.Text
+  nextFollowUp DateTime?
+  isArchived   Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  store    Store?    @relation(fields: [storeId], references: [id])
+  customer Customer? @relation(fields: [customerId], references: [id])
+  vehicle  Vehicle?  @relation("LeadVehicle", fields: [vehicleId], references: [id])
+  assignee User?     @relation("LeadAssignee", fields: [assigneeId], references: [id])
+  deal     Deal?
+  campaign Campaign? @relation(fields: [utmCampaign], references: [utmName])
+
+  @@index([tenantId, status])
+  @@index([tenantId, assigneeId])
+  @@index([tenantId, phone])
+  @@index([tenantId, createdAt])
+  @@map("leads")
+}
+
+enum LeadSource {
+  META_ADS
+  GOOGLE_ADS
+  OLX
+  WEBMOTORS
+  INSTAGRAM
+  FACEBOOK_ORGANIC
+  WHATSAPP
+  WEBSITE
+  REFERRAL
+  WALK_IN
+  PHONE
+  EMAIL
+  ICARROS
+  MERCADO_LIVRE
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  NEGOTIATING
+  PROPOSAL_SENT
+  WON
+  LOST
+  ARCHIVED
+}
+
+// ============================================================
+// SALES PIPELINE (DEALS)
+// ============================================================
+
+model Deal {
+  id             String    @id @default(cuid())
+  tenantId       String
+  leadId         String    @unique
+  customerId     String
+  vehicleId      String
+  assigneeId     String
+  stage          DealStage @default(INITIAL_CONTACT)
+  salePrice      Decimal   @db.Decimal(12, 2)
+  discount       Decimal?  @db.Decimal(10, 2)
+  tradeInVehicle String?
+  tradeInValue   Decimal?  @db.Decimal(12, 2)
+  paymentMethod  String?
+  financingBank  String?
+  financingRate  Decimal?  @db.Decimal(5, 2)
+  installments   Int?
+  downPayment    Decimal?  @db.Decimal(12, 2)
+  notes          String?   @db.Text
+  lostReason     String?
+  closedAt       DateTime?
+  contractUrl    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id])
+  lead       Lead        @relation(fields: [leadId], references: [id])
+  customer   Customer    @relation(fields: [customerId], references: [id])
+  vehicle    Vehicle     @relation(fields: [vehicleId], references: [id])
+  assignee   User        @relation("DealAssignee", fields: [assigneeId], references: [id])
+  commission Commission?
+
+  @@index([tenantId, stage])
+  @@index([tenantId, assigneeId])
+  @@map("deals")
+}
+
+enum DealStage {
+  INITIAL_CONTACT
+  TEST_DRIVE
+  NEGOTIATION
+  FINANCING_ANALYSIS
+  CONTRACT
+  DELIVERY
+  WON
+  LOST
+}
+
+// ============================================================
+// FINANCE
+// ============================================================
+
+model FinancialTransaction {
+  id                String          @id @default(cuid())
+  tenantId          String
+  type              TransactionType
+  category          String
+  description       String
+  amount            Decimal         @db.Decimal(12, 2)
+  dueDate           DateTime
+  paidAt            DateTime?
+  status            PaymentStatus   @default(PENDING)
+  vehicleId         String?
+  customerId        String?
+  dealId            String?
+  bankAccount       String?
+  receipt           String?
+  notes             String?
+  installmentNumber Int?
+  totalInstallments Int?
+  parentId          String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, type, status])
+  @@index([tenantId, dueDate])
+  @@map("financial_transactions")
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  OVERDUE
+  CANCELLED
+  PARTIAL
+}
+
+model Commission {
+  id        String        @id @default(cuid())
+  tenantId  String
+  userId    String
+  dealId    String        @unique
+  amount    Decimal       @db.Decimal(10, 2)
+  rate      Decimal       @db.Decimal(5, 2)
+  status    PaymentStatus @default(PENDING)
+  paidAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+  deal Deal @relation(fields: [dealId], references: [id])
+
+  @@index([tenantId, userId, status])
+  @@map("commissions")
+}
+
+// ============================================================
+// CAMPAIGNS & ADS
+// ============================================================
+
+model Campaign {
+  id          String         @id @default(cuid())
+  tenantId    String
+  name        String
+  platform    AdPlatform
+  utmName     String?        @unique
+  externalId  String?
+  budget      Decimal?       @db.Decimal(10, 2)
+  spent       Decimal        @default(0) @db.Decimal(10, 2)
+  impressions Int            @default(0)
+  clicks      Int            @default(0)
+  conversions Int            @default(0)
+  leads       Int            @default(0)
+  revenue     Decimal        @default(0) @db.Decimal(12, 2)
+  roi         Decimal?       @db.Decimal(8, 2)
+  cpl         Decimal?       @db.Decimal(8, 2)
+  status      CampaignStatus @default(ACTIVE)
+  startDate   DateTime?
+  endDate     DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+  leadsRel Lead[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, platform])
+  @@map("campaigns")
+}
+
+enum AdPlatform {
+  META_ADS
+  GOOGLE_ADS
+  OLX
+  WEBMOTORS
+  ICARROS
+  MERCADO_LIVRE
+  INSTAGRAM
+  TIKTOK
+  OTHER
+}
+
+enum CampaignStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  DRAFT
+}
+
+model AdListing {
+  id          String     @id @default(cuid())
+  tenantId    String
+  vehicleId   String
+  platform    AdPlatform
+  externalId  String?
+  url         String?
+  status      String?
+  clicks      Int        @default(0)
+  views       Int        @default(0)
+  leads       Int        @default(0)
+  publishedAt DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, platform])
+  @@map("ad_listings")
+}
+
+// ============================================================
+// AUTOMATIONS
+// ============================================================
+
+model Automation {
+  id            String            @id @default(cuid())
+  tenantId      String
+  name          String
+  description   String?
+  trigger       AutomationTrigger
+  /// Identifier of the corresponding workflow in the self-hosted n8n instance.
+  /// All real execution logic (conditions, actions, branches) lives in n8n —
+  /// this row is only a tenant-facing handle.
+  n8nWorkflowId String?
+  /// Inbound webhook URL exposed by n8n that the AutoCRM API calls when the
+  /// configured `trigger` fires.
+  n8nWebhookUrl String?
+  /// Legacy JSON definitions kept for backwards compatibility with custom
+  /// automations created before the n8n migration. Prefer n8nWorkflowId.
+  conditions    Json              @default("[]")
+  actions       Json              @default("[]")
+  isActive      Boolean           @default(true)
+  executedCount Int               @default(0)
+  lastRunAt     DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id])
+  logs   AutomationLog[]
+
+  @@index([tenantId, isActive])
+  @@index([tenantId, trigger])
+  @@map("automations")
+}
+
+enum AutomationTrigger {
+  NEW_LEAD
+  LEAD_STATUS_CHANGED
+  DEAL_STAGE_CHANGED
+  FOLLOW_UP_DUE
+  VEHICLE_DAYS_IN_STOCK
+  FINANCIAL_DUE_DATE
+  BIRTHDAY
+  CUSTOM_EVENT
+}
+
+model AutomationLog {
+  id             String     @id @default(cuid())
+  automationId   String
+  entityId       String?
+  entityType     String?
+  status         String
+  details        Json?
+  /// Execution id returned by n8n. Lets us link AutoCRM-side logs back to the
+  /// detailed step-by-step trace inside the n8n UI for debugging.
+  n8nExecutionId String?
+  executedAt     DateTime   @default(now())
+  automation     Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+
+  @@index([automationId, executedAt])
+  @@map("automation_logs")
+}
+
+// ============================================================
+// AUDIT
+// ============================================================
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  oldData   Json?
+  newData   Json?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([tenantId, entity, createdAt])
+  @@index([tenantId, userId])
+  @@map("audit_logs")
+}
+
+// ============================================================
+// AI ASSISTANT — LEARNING & MEMORY
+// ============================================================
+
+model AssistantConversation {
+  id          String   @id @default(cuid())
+  tenantId    String
+  userId      String?
+  sessionId   String
+  messages    Json
+  pageContext Json?
+  metadata    Json?
+  rating      Int?
+  feedback    String?  @db.Text
+  createdAt   DateTime @default(now())
+
+  tenant      Tenant                  @relation(fields: [tenantId], references: [id])
+  embeddings  ConversationEmbedding[]
+  evaluations SimulationEvaluation[]
+
+  @@index([tenantId, createdAt])
+  @@map("assistant_conversations")
+}
+
+model ConversationEmbedding {
+  id             String                       @id @default(cuid())
+  conversationId String
+  tenantId       String
+  content        String                       @db.Text
+  embedding      Unsupported("vector(1536)")?
+  embeddingModel String                       @default("text-embedding-3-small")
+  createdAt      DateTime                     @default(now())
+
+  conversation AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("conversation_embeddings")
+}
+
+model SimulationRun {
+  id                  String   @id @default(cuid())
+  name                String
+  totalScenarios      Int
+  passed              Int      @default(0)
+  failed              Int      @default(0)
+  warnings            Int      @default(0)
+  passRate            Float?
+  avgResponseMs       Int?
+  avgTokens           Int?
+  results             Json
+  improvements        Json?
+  systemPromptVersion String?
+  createdAt           DateTime @default(now())
+
+  evaluations SimulationEvaluation[]
+
+  @@map("simulation_runs")
+}
+
+model SimulationEvaluation {
+  id              String   @id @default(cuid())
+  runId           String
+  conversationId  String?
+  scenarioId      String
+  category        String
+  input           String   @db.Text
+  expectedTool    String?
+  actualTool      String?
+  toolMatch       Boolean?
+  expectedParams  Json?
+  actualParams    Json?
+  paramsMatch     Boolean?
+  responseQuality Int?
+  languageCorrect Boolean?
+  responseMs      Int?
+  tokenCount      Int?
+  status          String
+  failureReason   String?  @db.Text
+  createdAt       DateTime @default(now())
+
+  run          SimulationRun          @relation(fields: [runId], references: [id], onDelete: Cascade)
+  conversation AssistantConversation? @relation(fields: [conversationId], references: [id])
+
+  @@index([runId, status])
+  @@map("simulation_evaluations")
+}
+
+model PromptVersion {
+  id           String   @id @default(cuid())
+  version      String   @unique
+  systemPrompt String   @db.Text
+  passRate     Float?
+  avgQuality   Float?
+  isActive     Boolean  @default(false)
+  notes        String?  @db.Text
+  createdAt    DateTime @default(now())
+
+  @@map("prompt_versions")
+}
+
+model AssistantKnowledge {
+  id        String   @id @default(cuid())
+  tenantId  String
+  category  String
+  question  String   @db.Text
+  answer    String   @db.Text
+  source    String
+  useCount  Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, category])
+  @@map("assistant_knowledge")
+}

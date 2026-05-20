@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: autocrm
+          POSTGRES_PASSWORD: autocrm123
+          POSTGRES_DB: autocrm
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U autocrm -d autocrm"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://autocrm:autocrm123@localhost:5432/autocrm?schema=public
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-jwt-secret-must-be-at-least-32-characters-long
+      NODE_ENV: test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 8
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Run migrations
+        run: pnpm db:migrate:deploy
+
+      - name: Type-check API
+        run: pnpm --filter @autocrm/api exec tsc --noEmit
+
+      - name: Type-check Web
+        run: pnpm --filter @autocrm/web exec tsc --noEmit
+
+      - name: API tests
+        run: pnpm --filter @autocrm/api test
+
+      - name: Build API
+        run: pnpm --filter @autocrm/api build
+
+      - name: Build Web
+        run: pnpm --filter @autocrm/web build

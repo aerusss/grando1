@@ -1,0 +1,48 @@
+{
+  "name": "autocrm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AutoCRM — SaaS multi-tenant para gestão de lojas de veículos",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "type-check": "turbo run type-check",
+    "clean": "turbo run clean && rimraf node_modules",
+    "db:generate": "corepack pnpm --filter @autocrm/database prisma:generate",
+    "db:migrate": "corepack pnpm --filter @autocrm/database prisma:migrate",
+    "db:migrate:deploy": "corepack pnpm --filter @autocrm/database prisma:migrate:deploy",
+    "db:seed": "corepack pnpm --filter @autocrm/database prisma:seed",
+    "db:studio": "corepack pnpm --filter @autocrm/database prisma:studio",
+    "db:reset": "corepack pnpm --filter @autocrm/database prisma:reset",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "services:start": "powershell -ExecutionPolicy Bypass -File ./scripts/local-services.ps1 start",
+    "services:stop": "powershell -ExecutionPolicy Bypass -File ./scripts/local-services.ps1 stop",
+    "services:status": "powershell -ExecutionPolicy Bypass -File ./scripts/local-services.ps1 status",
+    "services:psql": "powershell -ExecutionPolicy Bypass -File ./scripts/local-services.ps1 psql",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
+    "simulate": "corepack pnpm --filter @autocrm/api run simulate",
+    "simulate:50": "corepack pnpm --filter @autocrm/api run simulate:50",
+    "simulate:full": "corepack pnpm --filter @autocrm/api run simulate:full",
+    "simulate:loop": "corepack pnpm --filter @autocrm/api run simulate:loop"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "prettier": "^3.2.5",
+    "rimraf": "^5.0.5",
+    "turbo": "^1.13.0",
+    "typescript": "^5.4.5"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=8.0.0"
+  },
+  "packageManager": "pnpm@8.15.4"
+}
