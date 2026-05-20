@@ -56,5 +56,3 @@ uploads/
 
 # Local portable services (Postgres/Redis without Docker)
 .local-services/
-
-.local-services/

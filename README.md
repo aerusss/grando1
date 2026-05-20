@@ -9,6 +9,7 @@
 | **[docs/FEATURES.md](docs/FEATURES.md)** | Produto / negócio | Catálogo completo de funcionalidades |
 | **[docs/TECHNICAL.md](docs/TECHNICAL.md)** | Engenharia | Arquitetura, API, Prisma, segurança |
 | **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)** | DevOps / integrações | n8n, Claude, Redis, pgvector |
+| **[docs/GIT.md](docs/GIT.md)** | Time / Git | Branches, commits, remoto, CI |
 | [docs/PHASE2_REPORT.md](docs/PHASE2_REPORT.md) | Histórico | Relatório Phase 2 |
 | [AUDIT.md](AUDIT.md) | Qualidade | Auditoria e correções |
 
@@ -170,6 +171,21 @@ cd apps/api && npm run simulate -- --max=10
 ## Multi-tenancy
 
 Todos os dados de negócio são isolados por `tenantId`. O JWT carrega `tenantId` e o middleware garante filtro em todas as queries.
+
+---
+
+## Git
+
+Repositório local com branches **`main`** (estável) e **`develop`** (integração). CI em push/PR para essas branches.
+
+```powershell
+# Conectar GitHub/GitLab (repo vazio no servidor)
+.\scripts\git-remote.ps1 -RemoteUrl "https://github.com/SEU_USUARIO/autocrm.git"
+git push -u origin main
+git push -u origin develop
+```
+
+Fluxo de trabalho, convenção de commits e roadmap de branches: **[docs/GIT.md](docs/GIT.md)**.
 
 ---
 

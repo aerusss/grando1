@@ -1,0 +1,17 @@
+# Normalização de fim de linha (evita diffs ruidosos entre Windows e CI Linux)
+* text=auto eol=lf
+
+# Scripts Windows
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binários
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
